@@ -58,9 +58,20 @@
           </button>
           <span id="capsule-title" aria-hidden="true">Pebble</span>
         </div>
+        <button id="attach-file-btn" type="button" aria-label="Attach files" title="Attach files (text, code, PDF, DOCX)">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M10 4v12M4 10h12" stroke-linecap="round" />
+          </svg>
+        </button>
+        <input id="file-picker" type="file" multiple hidden />
         <div id="dots" class="hidden" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
+      </div>
+
+      <div id="attachments" hidden>
+        <div id="attachment-list" role="list" aria-label="Attached files"></div>
+        <div id="attachment-status" role="status" aria-live="polite" hidden></div>
       </div>
 
       <div id="dashboard">
@@ -148,6 +159,7 @@
       </div>
     </div>
 
+    <div id="panels">
     <div id="panel">
       <div id="panel-actions-wrapper">
         <button class="panel-action-btn" id="more-options-btn" type="button" title="More options">
@@ -184,6 +196,7 @@
             <path d="M2 8h12" />
           </svg>
         </button>
+        <button class="panel-action-btn" id="open-terminal-btn" type="button" title="Open terminal" aria-label="Open terminal" aria-controls="terminal-panel" aria-expanded="false"></button>
         <!-- continue conversation / chat mode -->
         <button class="panel-action-btn" id="chat-btn" type="button" title="Continue conversation">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -201,6 +214,51 @@
       </div>
     </div>
 
+    <section id="terminal-panel" aria-label="PowerShell terminal" hidden>
+      <header class="terminal-header">
+        <div class="terminal-heading">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 5 5 5-5 5M11 15h5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <strong>PowerShell</strong>
+          <span id="terminal-session-status">Ready</span>
+        </div>
+        <button id="terminal-close" class="panel-action-btn" type="button" title="Close terminal and stop its session" aria-label="Close terminal"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </header>
+      <section class="terminal-review" aria-label="Command review">
+        <div class="terminal-review-heading">
+          <span>Command purpose</span>
+          <span id="terminal-risk" class="terminal-risk pending" title="AI-generated risk assessment. This rating is not a guarantee.">Not reviewed</span>
+        </div>
+        <p id="terminal-purpose" aria-live="polite">Choose a code block or enter a PowerShell command.</p>
+      </section>
+      <div id="terminal-transcript" aria-label="Command history and output"></div>
+      <form id="terminal-form">
+        <div class="terminal-input-heading"><span>PS</span><span id="terminal-cwd" title="Commands run locally as your Windows user">Local session</span></div>
+        <textarea id="terminal-command" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="PowerShell command" placeholder="Enter a PowerShell command…"></textarea>
+        <div class="terminal-controls">
+          <span class="terminal-key-hint">↑ ↓ history · Shift+Enter newline</span>
+          <button id="terminal-review-again" class="terminal-secondary-btn" type="button" title="Generate a fresh command explanation">Review</button>
+          <button id="terminal-stop" class="terminal-secondary-btn" type="button" disabled>Stop</button>
+          <button id="terminal-run" class="terminal-run-btn" type="submit" disabled>Run command</button>
+        </div>
+      </form>
+    </section>
+    </div>
+
+    <dialog id="terminal-confirm-dialog" class="pebble-confirm-dialog terminal-confirm-dialog" role="alertdialog" aria-labelledby="terminal-confirm-title" aria-describedby="terminal-confirm-warning">
+      <form id="terminal-confirm-form" method="dialog">
+        <h2 id="terminal-confirm-title">⚠ Caution: confirm execution</h2>
+        <p id="terminal-confirm-purpose"></p>
+        <pre id="terminal-confirm-command"></pre>
+        <p id="terminal-confirm-warning">This command may make significant changes to your computer. Review it before continuing.</p>
+        <label for="terminal-confirm-input">Type <code>execute</code> to confirm</label>
+        <input id="terminal-confirm-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="terminal-confirm-warning" autofocus>
+        <div class="pebble-confirm-actions">
+          <button id="terminal-confirm-cancel" class="pebble-confirm-cancel" type="button">Cancel</button>
+          <button id="terminal-confirm-execute" class="pebble-confirm-delete" type="submit" disabled>Execute</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="delete-all-chats-dialog" class="pebble-confirm-dialog" aria-labelledby="delete-all-chats-title">
       <form method="dialog">
         <h2 id="delete-all-chats-title">Delete all saved chats?</h2>
@@ -214,6 +272,7 @@
 
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>

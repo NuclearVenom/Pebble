@@ -95,6 +95,8 @@ Pebble also includes **web search**, **multi-turn chat mode**, **persistent chat
 
 - **Global shortcut** — `Alt+Space` opens Pebble from any application; `Escape` closes it
 - **Streamed responses** — answers appear word-by-word as they arrive from the Groq API
+- **File attachments** — drop files onto Pebble or use the **+** button beside the search bar; extracted text is included with your prompt
+- **PowerShell terminal** — review and run code blocks in a matching side panel, with AI command explanations, risk labels, live output, and command history
 - **Rich content rendering** — 17+ semantic block types (math, chemistry, diagrams, maps, 3D structures, …) loaded lazily on demand
 - **Web search** — automatically triggered for time-sensitive or lookup queries; can also be forced manually
 - **Chat mode** — multi-turn conversation with token-budget tracking and automatic turn eviction
@@ -250,6 +252,16 @@ If you suspect that a key has been exposed, revoke it from the [Groq Console](ht
 4. Type your question and press `Enter`.
 5. Press `Escape` to dismiss.
 
+Attach files by dragging them onto the overlay or clicking **+** on the right of the search bar. You can select multiple files, remove individual attachments with **×**, then type a question and press `Enter`. Pressing `Enter` with only files attached asks Pebble to summarize them.
+
+The response panel displays **Processing file...** while attachments are being read and while an answer using them is starting. The indicator clears when reading finishes or the response starts streaming.
+
+Pebble stays open when you click outside the search bar, including when switching to Explorer to drag a file. Press `Escape` while Pebble is focused or press `Alt+Space` again to dismiss it.
+
+Supported attachments include plain text, source code, Markdown, JSON, CSV, text-based PDFs, and Word `.docx` documents. Limits: **5 files**, **10 MB per file**, **120,000 extracted characters total**, and **200 pages per PDF**. Images, scanned PDFs, legacy `.doc` files, and other binary formats are not supported. PDF and DOCX readers load from jsDelivr when first needed, so document extraction requires internet access. Files with unreadable or oversized contents show an error and must be removed before sending; contents are never silently truncated.
+
+Extracted contents are sent to Groq with your question and remain available in chat follow-ups and regeneration. When a chat is saved, those contents are included in the local saved chat. Filenames appear in the conversation rather than the full attached document text.
+
 **Multiple API keys:** Any environment variable whose name starts with `GROQ_API_KEY` is picked up automatically — `GROQ_API_KEY`, `GROQ_API_KEY_1`, `GROQ_API_KEY_BACKUP`, etc. Pebble tries them in sorted order and falls through to the next if one is invalid, rate-limited, or otherwise rejected. Each key gets a fresh attempt on every new question (rate limits are often transient).
 
 ---
@@ -394,11 +406,29 @@ For the full renderer architecture, security model, lazy-loading internals, view
 Press **Continue conversation** after a response to enter multi-turn chat mode:
 
 - Subsequent questions extend the same conversation thread
+- The **copy icon** below each user message copies that prompt's text, including in restored chats; its tooltip reads **Copy prompt**
 - The panel footer shows an estimated token counter
 - Older turns are automatically evicted once the estimated context approaches ~95 k tokens
 - Save with the **Save** button, or enable **Auto-save** in the dashboard for automatic saving
 
 Saved chats are stored in localStorage (up to 50 chats). The dashboard shows a collapsible saved-chat list with timestamps and delete buttons.
+
+## PowerShell Terminal
+
+Click the **PowerShell icon** beside a completed code block's copy icon (tooltip: **Run in terminal**). Pebble moves the response to the left and opens a matching terminal panel on the right. The AI summarizes the selected command's purpose and assigns **Safe**, **Check before execution**, or **⚠ Caution**. Click **Run command** after reviewing it. Opening or selecting a block never runs it automatically.
+
+In chat mode, the action buttons also include an **Open terminal** PowerShell icon, so you can enter commands without selecting a response block. Commands tagged **⚠ Caution** show a warning after **Enter** or **Run command**, with the exact command and its explanation. Type exactly `execute`, then press **Enter** or click **Execute** to run it. **Cancel** or **Escape** cancels and preserves the command. Every execution with this tag needs a fresh typed confirmation, even when its explanation is cached.
+
+Command explanations and risk tags use the existing Groq API key. Reviews request a strict JSON schema containing the purpose and one of the three risk tags; an incomplete reply is retried once within the same timeout. Up to 100 assessments are cached in memory for the current app session, including duplicate requests that are still loading. **Review** requests a fresh assessment. Editing a command triggers a new review. The displayed risk tag comes from the AI's assessment of the whole command. If the AI is unavailable or still returns an invalid assessment, the panel explicitly says so and uses **⚠ Caution**, requiring typed confirmation before execution. Ratings are estimates.
+
+- Commands share a persistent PowerShell session: variables, functions and directory changes carry over between runs.
+- The input clears after PowerShell accepts a command. Canceled confirmations and launch errors preserve the text; **Up** recalls submitted commands.
+- Click a prior command block to select and reuse it; a thin white outline marks the selected block. **Up/Down** recall previously run commands and restore your unfinished draft. **Enter** runs a reviewed command; **Shift+Enter** inserts a newline.
+- Output streams live into a separate block for each run. Its copy icon copies that run's output. Output is limited to 1 MB per command, with a visible truncation notice; the command can continue running until stopped.
+- **Stop** terminates the PowerShell session and its normal child-process tree. Closing the terminal, dismissing Pebble or quitting also stops the session. Reopening starts a fresh session; the command history and explanation cache remain in memory until Pebble exits.
+- The terminal retains the latest 30 output blocks and up to 100 command-history entries. These are not written to saved chats or localStorage.
+
+Commands execute locally as your current Windows user. The runner uses non-interactive PowerShell: programs requiring interactive input need an external terminal. All staged blocks run as PowerShell, so code in other languages needs an appropriate interpreter command. Semantic visualization blocks such as plots and diagrams keep their existing renderers.
 
 ---
 
@@ -462,6 +492,7 @@ https://github.com/NuclearVenom/Pebble/releases/latest/download/latest.json
 - **Mermaid** is initialised with `securityLevel: "strict"`, disabling raw HTML labels and script execution inside diagrams.
 - **Plot expression evaluation** uses a small hand-written recursive-descent parser — not `eval()` or `new Function()`. It has no access to JS globals or the DOM.
 - **Updates** are verified with a minisign public key before installation.
+- **Terminal execution** requires an explicit user action in the local Pebble window. AI response HTML is sanitized before rendering, terminal output is displayed as plain text, and remote window origins cannot invoke the terminal commands. Risk ratings help review commands; they do not restrict what a user-selected command can do.
 - **Tauri capabilities** (`capabilities/default.json`) explicitly enumerate every permission the frontend may use.
 - **CSP** is currently set to `null` in `tauri.conf.json`. The application loads scripts from jsDelivr CDN at runtime; a stricter CSP would require bundling those libraries.
 

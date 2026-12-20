@@ -22,6 +22,7 @@
     "windows": [
       {
         "label": "main",
+        "dragDropEnabled": false,
         "title": "Pebble",
         "url": "index.html",
         "width": 560,

@@ -234,6 +234,22 @@ That's all. The parser, the shell, the render cache, and (once `PRIORITY_TYPES` 
 
 ## Code Quality
 
+Frontend regression tests cover attachments, prompts, terminal review/caching, keyboard history, output copying and window geometry. They use Node.js 22+ without npm dependencies (Node is optional for running the app):
+
+```powershell
+node --experimental-default-type=module --test tests/*.test.mjs
+```
+
+Rust tests include harmless real PowerShell commands to verify streaming, Unicode, persistent variables/directories, error handling and cancellation on Windows:
+
+```powershell
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+For terminal changes, check both normal and chat responses, code-block staging without automatic execution, cached explanations, edits, stale review responses, Up/Down history, copied output, Stop and closing the overlay. Confirm that the two panels fit the monitor and that generated HTML cannot inject native-action buttons or event handlers. Keep user commands in the JSON stdin protocol; never interpolate them into the PowerShell bootstrap or a shell command line.
+
+For manual attachment checks, run `cargo tauri dev`, use **+** to select multiple files, and drag files from Explorer onto the overlay. Check removal, file-only prompts, follow-ups, saved-chat restoration, web-search regeneration, and errors for unreadable/oversized files. PDF extraction reads existing text; it does not perform OCR.
+
 - The frontend has no linter or formatter configured. Match the style of the file you are editing.
 - The JavaScript uses ES module syntax (`import`/`export`). Do not use CommonJS (`require`).
 - Avoid adding new external dependencies to the Rust side without discussion — keep the backend thin.

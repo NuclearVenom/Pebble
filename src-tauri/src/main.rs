@@ -9,6 +9,8 @@
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+mod terminal;
+
 /// Finds every environment variable whose name starts with "GROQ_API_KEY"
 /// — the bare name itself, or suffixed variants like "GROQ_API_KEY_1" or
 /// "GROQ_API_KEY_BACKUP" — so the frontend can fall back from one to the
@@ -40,11 +42,15 @@ fn open_url(url: String) -> Result<(), String> {
     }
 
     let spawn_result = if cfg!(target_os = "windows") {
-        std::process::Command::new("cmd").args(["/C", "start", "", url.as_str()]).spawn()
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url.as_str()])
+            .spawn()
     } else if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url.as_str()).spawn()
     } else {
-        std::process::Command::new("xdg-open").arg(url.as_str()).spawn()
+        std::process::Command::new("xdg-open")
+            .arg(url.as_str())
+            .spawn()
     };
 
     spawn_result.map(|_| ()).map_err(|e| e.to_string())
@@ -59,6 +65,7 @@ fn get_app_version() -> String {
 
 fn main() {
     tauri::Builder::default()
+        .manage(terminal::TerminalManager::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(
@@ -86,7 +93,18 @@ fn main() {
                 .register(Shortcut::new(Some(Modifiers::ALT), Code::Space))?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_groq_keys, open_url, get_app_version])
-        .run(tauri::generate_context!())
-        .expect("error while running Pebble");
+        .invoke_handler(tauri::generate_handler![
+            get_groq_keys,
+            open_url,
+            get_app_version,
+            terminal::run_powershell,
+            terminal::stop_powershell
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Pebble")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<terminal::TerminalManager>().shutdown();
+            }
+        });
 }

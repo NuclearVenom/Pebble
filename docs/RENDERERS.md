@@ -7,6 +7,12 @@ dedicated renderer instead of displaying it as plain code. This document
 describes that system: what's supported, how it's built, and how to add to
 it.
 
+## Executing ordinary code blocks
+
+Completed ordinary fenced code blocks have a **PowerShell icon** beside their copy button in both single responses and chat turns. Its **Run in terminal** tooltip identifies the action. It opens the PowerShell side panel with the original code, a cached AI purpose/risk review, and an explicit **Run command** action. Rendering a block never executes it. Semantic blocks listed below retain their dedicated renderers.
+
+The core Markdown paths sanitize generated HTML before attaching copy/execute controls. Keep those controls as trusted DOM nodes created by Pebble, and keep terminal output as plain text. File contents and model responses must not be able to inject event handlers or native-action buttons.
+
 ## Supported block types
 
 | Fence | Renders | Status | Library (lazy-loaded) |

@@ -24,7 +24,11 @@ export function loadScript(url) {
     script.src = url;
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${url}`));
+    script.onerror = () => {
+      loadedScripts.delete(url);
+      script.remove();
+      reject(new Error(`Failed to load ${url}`));
+    };
     document.head.appendChild(script);
   });
   loadedScripts.set(url, promise);

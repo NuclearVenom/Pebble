@@ -69,7 +69,7 @@ export function saveChat(messages) {
 
   // Title = first user message, trimmed to 80 chars.
   const firstUser = messages.find(m => m.role === "user");
-  const rawTitle  = firstUser ? firstUser.content : "Untitled chat";
+  const rawTitle  = firstUser ? (firstUser.displayContent ?? firstUser.content) : "Untitled chat";
   const title     = rawTitle.length > 80 ? rawTitle.slice(0, 77) + "…" : rawTitle;
 
   const id      = String(Date.now());
@@ -81,9 +81,9 @@ export function saveChat(messages) {
 
   // Replace an existing chat with the same first-message fingerprint so
   // re-saving a continued chat just updates it rather than creating a duplicate.
-  const fingerprint = (messages[0]?.content || "").slice(0, 40);
+  const fingerprint = messages[0]?.content || "";
   const dupIdx = chats.findIndex(c =>
-    c.messages?.[0]?.content?.slice(0, 40) === fingerprint
+    c.messages?.[0]?.content === fingerprint
   );
   if (dupIdx !== -1) {
     chats[dupIdx] = chat; // update in place
