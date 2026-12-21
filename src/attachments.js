@@ -69,7 +69,7 @@ export async function readAttachment(file) {
   const isPdf = /\.pdf$/i.test(file.name);
   const isDocx = /\.docx$/i.test(file.name);
   if (!isPdf && !isDocx && (BINARY_EXTENSION.test(file.name) || /^(image|audio|video)\//.test(file.type))) {
-    throw new Error("Unsupported file. Attach text/code, PDF, or DOCX files.");
+    throw new Error("Unsupported file for text chat. Use text, PDF or DOCX. For local file edits, install Scovil in the dashboard.");
   }
   const buffer = await file.arrayBuffer();
   let text;

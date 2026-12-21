@@ -84,12 +84,12 @@ fn validate_request(id: &str, command: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_local_window(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn ensure_local_window(window: &WebviewWindow) -> Result<(), String> {
     let url = window.url().map_err(|e| e.to_string())?;
     let dev_url = window.app_handle().config().build.dev_url.as_ref();
     if !is_local_window(window.label(), &url, dev_url, tauri::is_dev()) {
         return Err(format!(
-            "Terminal access is restricted to Pebble's configured app window (origin: {}). Restart Pebble after updating.",
+            "Local tools are restricted to Pebble's configured app window (origin: {}). Restart Pebble after updating.",
             url.origin().ascii_serialization()
         ));
     }

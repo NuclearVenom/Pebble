@@ -10,12 +10,12 @@ Press <kbd>Alt</kbd>+<kbd>Space</kbd> anywhere, ask anything, get a streamed ans
 <table>
   <tr>
     <td align="center">
-      <a href="https://github.com/NuclearVenom/Pebble/releases/download/v1.1.0/Pebble_1.1.0_x64-setup.exe">
+      <a href="https://github.com/NuclearVenom/Pebble/releases/download/v1.2.0/Pebble_1.2.0_x64-setup.exe">
         <img src="https://img.shields.io/badge/Download_EXE_(Recommended)-229944?style=for-the-badge&logo=windows&logoColor=white" alt="Download EXE">
       </a>
     </td>
     <td align="center">
-      <a href="https://github.com/NuclearVenom/Pebble/releases/download/v1.1.0/Pebble_1.1.0_x64_en-US.msi">
+      <a href="https://github.com/NuclearVenom/Pebble/releases/download/v1.2.0/Pebble_1.2.0_x64_en-US.msi">
         <img src="https://img.shields.io/badge/Download_MSI_Installer-557755?style=for-the-badge&logo=windows&logoColor=white" alt="Download MSI">
       </a>
     </td>
@@ -95,7 +95,7 @@ Pebble also includes **web search**, **multi-turn chat mode**, **persistent chat
 
 - **Global shortcut** — `Alt+Space` opens Pebble from any application; `Escape` closes it
 - **Streamed responses** — answers appear word-by-word as they arrive from the Groq API
-- **File attachments** — drop files onto Pebble or use the **+** button beside the search bar; extracted text is included with your prompt
+- **File attachments** — use **+** or drop files onto Pebble to ask questions about documents or edit files locally with Scovil
 - **PowerShell terminal** — review and run code blocks in a matching side panel, with AI command explanations, risk labels, live output, and command history
 - **Rich content rendering** — 17+ semantic block types (math, chemistry, diagrams, maps, 3D structures, …) loaded lazily on demand
 - **Web search** — automatically triggered for time-sensitive or lookup queries; can also be forced manually
@@ -258,9 +258,35 @@ The response panel displays **Processing file...** while attachments are being r
 
 Pebble stays open when you click outside the search bar, including when switching to Explorer to drag a file. Press `Escape` while Pebble is focused or press `Alt+Space` again to dismiss it.
 
-Supported attachments include plain text, source code, Markdown, JSON, CSV, text-based PDFs, and Word `.docx` documents. Limits: **5 files**, **10 MB per file**, **120,000 extracted characters total**, and **200 pages per PDF**. Images, scanned PDFs, legacy `.doc` files, and other binary formats are not supported. PDF and DOCX readers load from jsDelivr when first needed, so document extraction requires internet access. Files with unreadable or oversized contents show an error and must be removed before sending; contents are never silently truncated.
+For **document questions**, Pebble reads plain text, source code, Markdown, JSON, CSV, text-based PDFs and Word `.docx` documents. Attach up to **5 files** of **10 MB each**. The reader accepts **120,000 extracted characters total** and **200 pages per PDF**. PDF and DOCX readers load from jsDelivr when first needed. Scanned images require OCR before Pebble can answer questions about their text.
 
 Extracted contents are sent to Groq with your question and remain available in chat follow-ups and regeneration. When a chat is saved, those contents are included in the local saved chat. Filenames appear in the conversation rather than the full attached document text.
+
+### Edit files with Scovil
+
+1. Click the Pebble logo and expand **Install Scovil**. Choose **Air** for everyday use or **Core** to keep all seven packages available offline. One click starts the download. Pebble shows the transferred size, percentage and estimated time remaining, verifies the archive and checks that Scovil starts. The dashboard displays **Scovil Air** or **Scovil Core** when ready.
+2. Click the logo to return to the prompt. Attach files using **+** or drag and drop. Try “Merge these PDFs in this order”, “Compress this photo to 100 KB” or “Resize this image to 800 pixels wide and convert it to a PDF”.
+3. Press **Enter**. Pebble runs the generated Scovil calls locally and shows the names and sizes of the results in **Downloads**. Existing names get a numeric suffix. A split PDF or batch operation can produce a folder. Attach the originals again for another edit.
+
+Hover over either edition for a quick comparison. The info icon opens the FAQ beside the dashboard. Clicking a dashboard control dismisses the FAQ and performs that action. The FAQ also offers **Install from archive…** for the original x86-64 Windows ZIP or Linux tar.gz from [Scovil v0.1.0](https://github.com/NuclearVenom/Scovil/releases/tag/v0.1.0). Both installation methods verify the pinned SHA-256 checksum.
+
+#### Manage Scovil tools
+
+Expand **Scovil Air** or **Scovil Core** and click the tool count. The side panel shows the installed edition’s tool packages, operations and storage use. Hover over a tool for a short description. Click its name to expand or collapse the list of operations. Hover over or focus a dashboard action icon to reveal its label.
+
+- In Air, use the download icon to keep a tool on the device. The trash icon removes its local copy. Cloud tools download on demand and still process files locally.
+- **Switch to Air** removes all local tool packages, including tools you previously downloaded in Air. The manager stays on your device. You can switch to Air offline.
+- **Switch to Core** installs all seven packages, reusing matching local copies and downloading missing tools. The progress bar above the buttons tracks the number of tools processed. Pebble verifies the new setup before replacing the previous edition.
+- Pebble checks for Scovil updates in the background every six hours while Scovil is installed. A glowing green dot beside the Scovil heading and on the green arrows button means an update is available. Click **Update Scovil** to install it. The progress bar shows the target version. Air restores any tools you chose to keep locally.
+- **Check for Scovil Updates** runs an immediate check. Air checks the Manager version on the latest stable [Scovil release](https://github.com/NuclearVenom/Scovil/releases/latest). Core also compares package names and versions against the release index for this platform.
+- Pebble verifies update files against the SHA-256 digests from the official GitHub release and checks the new runtime in a temporary directory before activation. Scovil updates are separate from Pebble application updates.
+- **Uninstall Scovil** asks for confirmation before removing Pebble’s Scovil installation and tools. Your files, chats and any separately installed copy of Scovil stay in place.
+
+#### File limits and privacy
+
+File tasks have the same five-file and 10 MB per-file limits. They can use scanned PDFs, raster images, ZIP files, supported audio and video, CSV, JSON and text without extracting document contents for chat. Groq receives your instruction, filenames and file sizes to choose the workflow and write a script. For requests routed to document chat, the text-sharing behavior above still applies. Both editions need Groq for planning. Air also needs access to GitHub for missing tools. Media operations require FFmpeg and FFprobe, and rendering PDF pages as images requires Poppler's `pdftoppm` on PATH.
+
+Pebble accepts an allowlist of Scovil calls with JSON arguments. It rebuilds the script in Rust, uses a temporary workspace containing copies of the attachments, and saves only final outputs. Scripts cannot choose arbitrary local paths, overwrite files, delete originals or run shell commands. Ordinary replies, web results and restored chats never run scripts. Scovil's native workers run under your OS account.
 
 **Multiple API keys:** Any environment variable whose name starts with `GROQ_API_KEY` is picked up automatically — `GROQ_API_KEY`, `GROQ_API_KEY_1`, `GROQ_API_KEY_BACKUP`, etc. Pebble tries them in sorted order and falls through to the next if one is invalid, rate-limited, or otherwise rejected. Each key gets a fresh attempt on every new question (rate limits are often transient).
 
@@ -286,6 +312,18 @@ cargo tauri dev
 
 Run from the project root. This compiles the Rust backend and opens the Pebble window. The frontend is served directly from `src/` with no build step.
 
+### Test file workflows
+
+Run `node --test tests/*.test.mjs` and `cargo test --manifest-path src-tauri/Cargo.toml --locked` from the project root. The frontend tests simulate Groq and native calls.
+
+To exercise the actual runtime, set `SCOVIL_RELEASE_DIR` to a folder containing the original Scovil v0.1.0 Air archive, Core archive and `images-0.1.0-<platform>.zip` for your platform. Then run `cargo test --manifest-path src-tauri/Cargo.toml --locked -- released_runtime --ignored`. This test uses temporary installation and download folders, with a local registry for Air.
+
+To verify the live GitHub downloads, progress reports and automatic setup, run `cargo test --manifest-path src-tauri/Cargo.toml --locked -- live_download_and_setup --ignored --nocapture`. This downloads both editions into a temporary installation.
+
+With `SCOVIL_RELEASE_DIR` set, run `cargo test --manifest-path src-tauri/Cargo.toml --locked -- manage_released_tools --ignored` to test an Air tool download from GitHub, offline use, edition switching, tool removal and uninstall in a temporary directory.
+
+To test Scovil updates, include the original Utilities package ZIP in that folder and run `cargo test --manifest-path src-tauri/Cargo.toml --locked -- live_scovil_updates --ignored --nocapture`. The test simulates an older Manager in temporary installations, downloads the latest stable release and verifies local tool retention and subsequent update checks.
+
 ### Build a release bundle
 
 ```bash
@@ -304,6 +342,7 @@ Produces platform-native installers in `src-tauri/target/release/bundle/`.
 pebble/
 ├── src-tauri/          Rust / Tauri backend
 │   ├── src/main.rs     Global shortcut, Tauri commands, auto-updater plugin
+│   ├── src/scovil/     Release installer, script validation and local file jobs
 │   ├── tauri.conf.json Window config, updater endpoint
 │   └── capabilities/   Tauri permission declarations
 └── src/                Frontend (plain HTML/CSS/JS — no bundler)
@@ -311,6 +350,8 @@ pebble/
     ├── style.css       All styles
     ├── main.js         Core logic — streaming, markdown/LaTeX, geometry, Groq
     ├── web-search.js   Web search heuristics, citation extraction
+    ├── scovil.js       Scovil dashboard, model prompts and file task routing
+    ├── scovil-tools.js Tool inventory, operation lists and download progress
     ├── chat-store.js   Persistent chat history (localStorage)
     ├── updater.js      Auto-update logic (Tauri plugin-updater)
     ├── clipboard.js    Shared copy-button widget
@@ -440,6 +481,7 @@ Click the Pebble logo to open the dashboard — the capsule morphs downward to r
 - **GitHub** button — opens the repository in your system browser
 - **Check for update** button — triggers an immediate update check regardless of the 6-hour throttle
 - **API keys** — collapsible list of every `GROQ_API_KEY*` variable found (values masked: first 6 + last 4 characters)
+- **Install Scovil** — compare Air and Core, open the FAQ, [manage tools](#manage-scovil-tools) or select an edition for [local file tasks](#edit-files-with-scovil)
 - **Auto-save chats** toggle
 - **Saved chats** — collapsible list with timestamps and delete buttons
 
@@ -508,7 +550,7 @@ Pebble has no configuration file. Everything is controlled via:
 |---|---|
 | `GROQ_API_KEY` (environment variable) | Primary Groq API key |
 | `GROQ_API_KEY_*` (any suffix) | Additional fallback keys |
-| Dashboard UI | Auto-save preference |
+| Dashboard UI | Chat preferences and Scovil edition |
 | `src-tauri/tauri.conf.json` | Window properties, update endpoint, CSP |
 
 ---
@@ -553,7 +595,7 @@ If you use Pebble in published work, you can cite it as:
   author  = {Ghosh, Ranasurya},
   title   = {Pebble: A Lightweight Always-On-Top AI Desktop Overlay},
   year    = {2026},
-  version = {1.1.0},
+  version = {1.2.0},
   url     = {https://github.com/NuclearVenom/Pebble}
 }
 ```

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { MAX_FILE_BYTES, MAX_ATTACHMENT_CHARS, decodeText, readAttachment, createUserMessage, toApiMessages } from "../src/attachments.js";
 import { createAttachmentUI } from "../src/attachment-ui.js";
+import { createScovil, makeLocalMessage, withScovilHelp } from "../src/scovil.js";
 import { saveChat, loadSavedChats } from "../src/chat-store.js";
 import { COPY_ICONS_HTML } from "../src/clipboard.js";
 import { POWERSHELL_ICON_HTML } from "../src/terminal.js";
@@ -43,6 +44,9 @@ class Element {
     return event;
   }
   click() { this.emit("click"); }
+  contains(el) { return this === el || this.children.some(child => child.contains(el)); }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.emit("close"); }
   focus() {}
   blur() {}
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -78,14 +82,14 @@ function makeDocument() {
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function attachmentHarness() {
+function attachmentHarness(hasScovil = () => false) {
   const document = makeDocument();
   globalThis.document = document;
   globalThis.window = new Element();
   const controls = Object.fromEntries(["button", "picker", "region", "list", "status", "dropTarget"].map(key => [key, new Element()]));
   let busy = false;
   const processingCounts = [];
-  const ui = createAttachmentUI({ ...controls, isBusy: () => busy, onChange() {},
+  const ui = createAttachmentUI({ ...controls, hasScovil, isBusy: () => busy, onChange() {},
     onProcessingChange: count => processingCounts.push(count) });
   const choose = async files => {
     controls.picker.files = files;
@@ -219,12 +223,18 @@ test("saved chats preserve attachment contents and distinguish documents with th
   assert.equal(loadSavedChats().length, 2);
 });
 
-async function appHarness(initialFiles = []) {
+async function appHarness(initialFiles = [], scovilStatus = {}, install, manage, update, view) {
   const source = (await readFile(new URL("../src/main.js", import.meta.url), "utf8")).replace(/^import[\s\S]*?;\r?\n/gm, "");
   const document = makeDocument();
+  document.defaultView = view;
+  document.getElementById("scovil-options").hidden = true;
+  document.getElementById("scovil-faq").hidden = true;
+  document.getElementById("scovil-tools").hidden = true;
+  document.getElementById("scovil-progress").hidden = true;
   const requests = [];
   const copiedPrompts = [];
   const stagedCommands = [];
+  const nativeCalls = [];
   let fetchReply = () => ({ ok: true, body: {} });
   let terminalOpened = false;
   let pendingFiles = initialFiles;
@@ -240,11 +250,32 @@ async function appHarness(initialFiles = []) {
   };
   const attachmentUI = {
     get hasFiles() { return pendingFiles.length > 0; },
-    prepareMessage: prompt => createUserMessage(prompt, pendingFiles),
+    prepareMessage: prompt => pendingFiles[0] instanceof File
+      ? makeLocalMessage(prompt, pendingFiles) : createUserMessage(prompt, pendingFiles),
     clear() { pendingFiles = []; },
   };
   const window = { __TAURI__: {
-    core: { invoke: async () => [{ name: "GROQ_API_KEY", value: "test-key" }] },
+    core: { invoke: async (command, body, options) => {
+      nativeCalls.push({ command, body, options });
+      if (command === "scovil_status") return scovilStatus;
+      if (command === "scovil_check_update") return update(command);
+      if (command === "scovil_update") {
+        scovilStatus = await update(command, body);
+        return scovilStatus;
+      }
+      if (command === "scovil_install") {
+        const edition = options.headers["x-scovil-edition"];
+        scovilStatus = install ? await install(edition) : { edition, version: "0.1.0" };
+        return scovilStatus;
+      }
+      if (command === "scovil_inventory" || command === "scovil_change_tool") {
+        if (manage) return manage(command, body);
+        return { edition: scovilStatus.edition, packages: { pdf: ["pdf.merge"] }, installed: ["pdf"], storageBytes: 12340000 };
+      }
+      if (command === "scovil_uninstall") return {};
+      if (command === "scovil_run") return [{ name: "merged (1).pdf", bytes: 755 }];
+      return [{ name: "GROQ_API_KEY", value: "test-key" }];
+    } },
     event: { listen: (name, callback) => shortcuts.set(name, callback) },
     window: {
       getCurrentWindow: () => appWindow,
@@ -256,7 +287,7 @@ async function appHarness(initialFiles = []) {
   const context = vm.createContext({
     document, window, AbortController, console, setTimeout, clearTimeout,
     requestAnimationFrame: noop, marked: { setOptions: noop },
-    createAttachmentUI: () => attachmentUI, toApiMessages, COPY_ICONS_HTML, POWERSHELL_ICON_HTML,
+    createAttachmentUI: () => attachmentUI, createScovil, withScovilHelp, toApiMessages, COPY_ICONS_HTML, POWERSHELL_ICON_HTML,
     createTerminal: ({ onLayoutChange }) => ({
       get isOpen() { return terminalOpened; },
       async close() { terminalOpened = false; onLayoutChange(); },
@@ -292,13 +323,539 @@ async function appHarness(initialFiles = []) {
       setStreamResponse: callback => { streamResponse = callback; },
       isOpen: () => isOpen,
       history: () => conversationHistory,
+      answer: () => fullText,
       lastMessage: () => lastUserMessage };
   `, context);
   await tick(); // Complete the mocked API-key lookup.
-  return { app: context.app, document, requests, shortcuts, copiedPrompts, stagedCommands,
+  return { app: context.app, document, requests, shortcuts, copiedPrompts, stagedCommands, nativeCalls,
     respond: callback => { fetchReply = callback; },
     visible: () => visible, hideCalls: () => hideCalls, terminalOpened: () => terminalOpened };
 }
+
+test("Scovil keeps binary uploads local and respects normal attachment limits", async () => {
+  const h = attachmentHarness(() => true);
+  const image = new File(["raw bytes"], "photo.png");
+  const pdf = new File(["scanned document"], "scan.pdf");
+  await h.choose([image, pdf]);
+  const message = h.ui.prepareMessage("Make a PDF");
+  assert.deepEqual(message.localFiles, [image, pdf]);
+  assert.doesNotMatch(JSON.stringify(message), /raw bytes|scanned document|localFiles/);
+  await h.choose([{ name: "huge.mp4", size: MAX_FILE_BYTES + 1 }]);
+  assert.equal(h.ui.prepareMessage("Compress"), null);
+  assert.match(h.status.textContent, /10 MB/);
+});
+
+test("documents attached before uninstall still reach the deferred reader", async () => {
+  let installed = true;
+  const h = attachmentHarness(() => installed);
+  const file = new File(["private note"], "notes.txt");
+  await h.choose([file]);
+  installed = false;
+  const message = h.ui.prepareMessage("Summarize this");
+  assert.deepEqual(message.localFiles, [file]);
+  assert.doesNotMatch(JSON.stringify(message), /private note/);
+});
+
+test("Scovil FAQ fits to the right across monitor widths, including with the terminal", () => {
+  for (const width of [640, 800, 1024, 1280, 1366, 1920]) {
+    for (const terminal of [true, false]) {
+      const panel = getPanelGeometry((width - 560) / 2, width, terminal);
+      const layout = withScovilHelp(panel, width);
+      assert.ok(layout.x >= 0 && layout.x + layout.windowWidth <= width);
+      assert.ok(layout.dashboardOffset >= 0);
+      assert.ok(layout.dashboardOffset + layout.dashboardWidth + 12 + layout.helpWidth <= layout.windowWidth);
+      assert.ok(layout.helpWidth >= 240);
+      if (width >= 1366 && !terminal) assert.equal(layout.x, panel.x);
+      if (terminal) assert.equal(layout.columnWidth, panel.columnWidth);
+    }
+  }
+});
+
+test("Scovil disclosure and FAQ close independently and reset when Pebble is hidden", async () => {
+  const h = await appHarness();
+  await h.app.openWidget();
+  h.app.toggleDashboard();
+  const get = id => h.document.getElementById("scovil-" + id);
+  assert.equal(get("options").hidden, true);
+  get("toggle").click();
+  assert.equal(get("toggle").attributes["aria-expanded"], "true");
+  assert.equal(get("options").hidden, false);
+  get("info").click();
+  assert.equal(get("faq").hidden, false);
+  assert.equal(get("info").attributes["aria-expanded"], "true");
+  h.document.emit("keydown", { key: "Escape" });
+  await tick();
+  assert.equal(h.visible(), true, "the dialog owns Escape");
+  assert.equal(get("faq").hidden, true);
+  get("info").click();
+  h.document.getElementById("capsule").emit("click", { target: get("core") });
+  assert.equal(get("faq").hidden, true);
+  get("info").click();
+  get("close").click();
+  assert.equal(get("faq").hidden, true);
+  assert.equal(get("options").hidden, false);
+  get("toggle").click();
+  assert.equal(get("options").hidden, true);
+  get("toggle").click();
+  get("info").click();
+  h.shortcuts.get("toggle-widget")();
+  await tick();
+  assert.equal(get("faq").hidden, true);
+  assert.equal(get("options").hidden, true);
+  assert.equal(get("toggle").attributes["aria-expanded"], "false");
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_install"));
+});
+
+test("one click tracks real bytes and ETA until setup returns, ignoring stale events", async () => {
+  let finish;
+  const h = await appHarness([], {}, () => new Promise(resolve => { finish = resolve; }));
+  const get = id => h.document.getElementById("scovil-" + id);
+  const report = (edition, downloaded, etaSeconds) => h.shortcuts.get("scovil-install-progress")({
+    payload: { edition, downloaded, total: 4000000, etaSeconds },
+  });
+  get("toggle").click();
+  get("air").click();
+  await tick();
+  assert.equal(get("progress").hidden, false);
+  assert.equal(get("core").disabled, true);
+  assert.equal(get("core").hidden, true);
+  assert.equal(get("air").hidden, true);
+  assert.equal(get("heading").textContent, "Setting up Scovil");
+  report("air", 0, null);
+  assert.match(get("eta").textContent, /Estimating/);
+  report("air", 1000000, 6);
+  assert.equal(get("bar").value, 25);
+  assert.match(get("amount").textContent, /1.00 of 4.00 MB/);
+  assert.match(get("eta").textContent, /6 s/);
+  report("core", 3500000, 1);
+  assert.equal(get("bar").value, 25);
+  report("air", 4000000, 0);
+  assert.equal(get("bar").value, 100);
+  assert.match(get("status").textContent, /Setting up/);
+  finish({ edition: "air", version: "0.1.0" });
+  await tick();
+  assert.equal(get("progress").hidden, true);
+  assert.equal(get("heading").children.at(-1).textContent, "Air");
+  assert.match(get("status").textContent, /Ready/);
+  report("air", 1000, 23);
+  assert.equal(get("bar").value, 100);
+});
+
+test("a failed download retains the prior edition and lets the user retry", async () => {
+  const h = await appHarness([], { edition: "air", installed: ["air"] }, async () => { throw Error("Connection lost"); });
+  const get = id => h.document.getElementById("scovil-" + id);
+  get("core").click();
+  await tick();
+  assert.equal(get("progress").hidden, true);
+  assert.equal(get("core").disabled, false);
+  assert.equal(get("air").hidden, true);
+  assert.equal(get("core-label").textContent, "Switch to Core");
+  assert.match(get("note").textContent, /Connection lost/);
+});
+
+test("dashboard installs either edition and indicates which is active", async () => {
+  const h = await appHarness();
+  h.document.getElementById("scovil-toggle").click();
+  for (const edition of ["air", "core"]) {
+    const button = h.document.getElementById("scovil-" + edition);
+    button.click();
+    await tick();
+    const call = h.nativeCalls.findLast(c => c.command === "scovil_install");
+    assert.equal(call.command, "scovil_install");
+    assert.equal(call.options.headers["x-scovil-edition"], edition);
+    assert.equal(button.hidden, true);
+    assert.equal(button.disabled, true);
+    assert.equal(h.document.getElementById("scovil-uninstall").hidden, false);
+    button.click();
+    await tick();
+    assert.equal(h.nativeCalls.findLast(c => c.command === "scovil_install"), call, "an active edition cannot be reinstalled by clicking");
+  }
+  assert.equal(h.document.getElementById("scovil-air").disabled, false);
+});
+
+const scovilStatus = { edition: "core", version: "0.1.0", tools: "pdf.merge(inputs,output)" };
+
+test("Core lists local tools and storage, and only Yes removes the installation", async () => {
+  const h = await appHarness([], scovilStatus);
+  const get = id => h.document.getElementById("scovil-" + id);
+  get("toggle").click();
+  await tick();
+  assert.equal(get("air-label").textContent, "Switch to Air");
+  assert.equal(get("device-count").textContent, "1 tool on device");
+  assert.ok(get("cloud").hidden);
+  get("counts").click();
+  assert.equal(get("tools").hidden, false);
+  assert.equal(get("storage").textContent, "12.34 MB used");
+  assert.equal(get("groups").querySelectorAll(".scovil-remove").length, 0);
+  const disclosure = get("groups").querySelector(".scovil-disclosure");
+  disclosure.click();
+  assert.equal(disclosure.attributes["aria-expanded"], "true");
+  assert.equal(get("groups").querySelector(".scovil-operation-list").textContent, "pdf.merge");
+  get("uninstall").click();
+  assert.ok(get("confirm").open && get("tools").hidden);
+  assert.ok(get("uninstall").classList.contains("engaged"));
+  get("no").click();
+  assert.ok(!get("uninstall").classList.contains("engaged"));
+  get("yes").click();
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_uninstall"));
+  get("uninstall").click();
+  get("yes").click();
+  await tick();
+  assert.equal(h.nativeCalls.filter(c => c.command === "scovil_uninstall").length, 1);
+  assert.equal(get("heading").textContent, "Install Scovil");
+  assert.ok(get("management").hidden && get("uninstall").hidden);
+  assert.ok(get("update").hidden);
+  assert.ok(!get("air").hidden && !get("core").hidden);
+});
+
+const air = { ...scovilStatus, edition: "air" };
+const inventory = { edition: "air", packages: { images: ["image.resize", "image.crop"], pdf: ["pdf.merge"], media: ["media.wav"] },
+  installed: ["images"], storageBytes: 8510000 };
+
+test("Air and Core switches keep the requested button and show only current package progress", async () => {
+  let finish;
+  const h = await appHarness([], air, () => new Promise(resolve => { finish = resolve; }));
+  const get = id => h.document.getElementById("scovil-" + id);
+  get("toggle").click();
+  await tick();
+  for (const edition of ["core", "air"]) {
+    get(edition).click();
+    await tick();
+    assert.equal(get("progress").hidden, false);
+    assert.equal(get("editions").hidden, false);
+    assert.equal(get(edition).hidden, false);
+    assert.equal(get(edition + "-label").textContent, edition === "core" ? "Switching to Core" : "Switching to Air");
+    assert.ok(get(edition).classList.contains("engaged"));
+    assert.ok(get("update").disabled);
+    assert.match(get("amount").textContent, edition === "core" ? /Installing all tools/ : /Removing all tools/);
+    assert.ok(get("uninstall").disabled && get(edition).disabled);
+    const report = target => h.shortcuts.get("scovil-switch-progress")({
+      payload: { edition: target, completed: 3, total: 7, id: "pdf" },
+    });
+    report(edition === "air" ? "core" : "air");
+    assert.equal(get("bar").value, 0);
+    report(edition);
+    assert.equal(get("bar").value, 42);
+    assert.equal(get("status").textContent, edition === "core" ? "Installing PDF…" : "Removing PDF…");
+    assert.match(get("eta").textContent, /3 of 7/);
+    finish({ edition, version: "0.1.0" });
+    await tick();
+    assert.equal(get("progress").hidden, true);
+    assert.equal(get("uninstall").disabled, false);
+    assert.equal(get(edition).hidden, true);
+    report(edition);
+    assert.match(get("status").textContent, /Ready/);
+  }
+});
+
+function updateView(storage = new Map()) {
+  const timers = new Map();
+  let id = 0;
+  return {
+    localStorage: {
+      getItem: key => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: key => storage.delete(key),
+    },
+    setTimeout(fn, ms) { timers.set(++id, { fn, ms }); return id; },
+    clearTimeout(key) { timers.delete(key); },
+    delays: () => [...timers.values()].map(t => t.ms),
+    fire() {
+      assert.equal(timers.size, 1);
+      const [key, timer] = timers.entries().next().value;
+      timers.delete(key);
+      return timer.fn();
+    },
+  };
+}
+
+test("automatic checks only run with Scovil installed and stop at uninstall", async () => {
+  const view = updateView();
+  const h = await appHarness([], {}, undefined, undefined, () => null, view);
+  const get = id => h.document.getElementById("scovil-" + id);
+  assert.deepEqual(view.delays(), []);
+  get("toggle").click();
+  get("air").click();
+  await tick();
+  assert.deepEqual(view.delays(), [3000]);
+  await view.fire();
+  assert.deepEqual(view.delays(), [6 * 60 * 60 * 1000]);
+  assert.equal(get("update-label").textContent, "Check for Scovil Updates");
+  get("uninstall").click();
+  get("yes").click();
+  await tick();
+  assert.deepEqual(view.delays(), []);
+});
+
+test("silent check shows both dots, restores them after restart and clears after updating", async () => {
+  const storage = new Map();
+  const first = updateView(storage);
+  const h = await appHarness([], scovilStatus, undefined, undefined, () => "0.1.0", first);
+  assert.deepEqual(first.delays(), [3000]);
+  await first.fire(); // Core may have new tools at the same Manager version.
+  const checkDots = (h, expected) => {
+    const get = id => h.document.getElementById("scovil-" + id);
+    assert.equal(get("toggle").classList.contains("has-update"), expected);
+    assert.equal(get("update").classList.contains("available"), expected);
+  };
+  checkDots(h, true);
+  assert.equal(h.document.getElementById("scovil-options").hidden, true);
+  assert.equal(h.document.getElementById("scovil-update").classList.contains("engaged"), false);
+  assert.equal(h.nativeCalls.filter(c => c.command === "scovil_update").length, 0);
+  const next = updateView(storage);
+  const restarted = await appHarness([], scovilStatus, undefined, undefined, cmd => {
+    assert.equal(cmd, "scovil_update");
+    return scovilStatus;
+  }, next);
+  assert.ok(next.delays()[0] > 5 * 60 * 60 * 1000);
+  checkDots(restarted, true);
+  const btn = restarted.document.getElementById("scovil-update");
+  assert.equal(btn.attributes["aria-label"], "Update Scovil");
+  btn.click();
+  await tick();
+  assert.equal(restarted.nativeCalls.filter(c => c.command === "scovil_update").length, 1);
+  checkDots(restarted, false);
+  const third = await appHarness([], scovilStatus, undefined, undefined, undefined, updateView(storage));
+  checkDots(third, false);
+});
+
+test("network failures stay silent and keep the last known offer until a fresh check", async () => {
+  const view = updateView();
+  const results = ["0.2.0", Error("Offline"), null];
+  const h = await appHarness([], air, undefined, undefined, () => {
+    const value = results.shift();
+    if (value instanceof Error) throw value;
+    return value;
+  }, view);
+  const get = id => h.document.getElementById("scovil-" + id);
+  await view.fire();
+  await view.fire();
+  assert.ok(get("note").hidden && get("toggle").classList.contains("has-update"));
+  assert.ok(!get("update").disabled && !get("update").classList.contains("checking"));
+  await view.fire();
+  assert.equal(get("toggle").classList.contains("has-update"), false);
+  assert.equal(get("update").classList.contains("available"), false);
+});
+
+test("late automatic results cannot mark a replacement edition, and manual checks share an active request", async () => {
+  const view = updateView();
+  let finish;
+  const h = await appHarness([], air, undefined, undefined, () => new Promise(resolve => { finish = resolve; }), view);
+  const get = id => h.document.getElementById("scovil-" + id);
+  const pending = view.fire();
+  assert.equal(get("core").disabled, false);
+  get("core").click();
+  await tick();
+  finish("0.2.0");
+  await pending;
+  assert.equal(get("toggle").classList.contains("has-update"), false);
+  assert.deepEqual(view.delays(), [3000]);
+  const current = view.fire();
+  get("update").click();
+  assert.equal(get("update-label").textContent, "Checking");
+  assert.equal(h.nativeCalls.filter(c => c.command === "scovil_check_update").length, 2);
+  finish("0.3.0");
+  await current;
+  await tick();
+  assert.ok(get("toggle").classList.contains("has-update"));
+  assert.equal(get("update-label").textContent, "Update Scovil");
+});
+
+test("update check, offer, install and real progress stay expanded until completion", async () => {
+  let finish;
+  const h = await appHarness([], air, undefined, undefined, () => new Promise(resolve => { finish = resolve; }));
+  const get = id => h.document.getElementById("scovil-" + id);
+  const action = get("update");
+  get("toggle").click();
+  await tick();
+  assert.equal(get("update-label").textContent, "Check for Scovil Updates");
+  assert.equal(action.hidden, false);
+  action.click();
+  assert.equal(get("update-label").textContent, "Checking");
+  assert.ok(action.classList.contains("engaged") && action.classList.contains("checking"));
+  assert.ok(action.disabled && get("core").disabled && get("uninstall").disabled);
+  action.click();
+  assert.equal(h.nativeCalls.filter(c => c.command === "scovil_check_update").length, 1);
+  finish("0.2.0");
+  await tick();
+  assert.equal(get("update-label").textContent, "Update Scovil");
+  assert.ok(action.classList.contains("engaged") && !action.disabled);
+  action.click();
+  await tick();
+  const last = h.nativeCalls.at(-1);
+  assert.equal(last.command, "scovil_update");
+  assert.deepEqual(last.body, { version: "0.2.0" });
+  assert.equal(get("update-label").textContent, "Installing Update...");
+  assert.ok(!get("progress").hidden && !get("editions").hidden);
+  assert.equal(get("amount").textContent, "Installing Scovil v0.2.0");
+  const report = version => h.shortcuts.get("scovil-update-progress")({ payload: { version, percent: 61 } });
+  report("0.1.0");
+  assert.equal(get("bar").value, 0);
+  report("0.2.0");
+  assert.equal(get("bar").value, 61);
+  finish({ ...air, version: "0.2.0" });
+  await tick();
+  assert.ok(get("progress").hidden && !get("core").disabled);
+  assert.match(get("status").textContent, /Ready · v0.2.0/);
+  assert.equal(get("update-label").textContent, "Scovil updated");
+});
+
+test("Core can recover from check and download failures, and reports no update", async () => {
+  const results = [Error("Offline"), "0.1.0", Error("Bad checksum"), null];
+  const h = await appHarness([], scovilStatus, undefined, undefined, async () => {
+    const result = results.shift();
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  const get = id => h.document.getElementById("scovil-" + id);
+  const click = async () => { get("update").click(); await tick(); };
+  get("toggle").click();
+  await tick();
+  await click();
+  assert.match(get("note").textContent, /Offline/);
+  await click();
+  assert.equal(get("update-label").textContent, "Update Scovil");
+  await click();
+  assert.match(get("note").textContent, /Bad checksum/);
+  assert.ok(get("progress").hidden && !get("air").disabled && !get("update").disabled);
+  assert.equal(get("heading").children.at(-1).textContent, "Core");
+  await click();
+  assert.equal(get("update-label").textContent, "Up to date");
+  assert.ok(get("note").hidden);
+});
+
+test("Air expands local and cloud operations without changing packages and retains expansion during downloads", async () => {
+  const local = new Set(inventory.installed);
+  let finish;
+  const h = await appHarness([], air, undefined, async (_, body) => {
+    if (body?.install) {
+      await new Promise(resolve => { finish = resolve; });
+      local.add(body.id);
+    } else if (body) local.delete(body.id);
+    return { ...inventory, installed: [...local] };
+  });
+  const get = id => h.document.getElementById("scovil-" + id);
+  const rows = name => get("groups").querySelectorAll(".scovil-" + name);
+  get("toggle").click();
+  await tick();
+  assert.equal(get("cloud-count").textContent, "2 in cloud");
+  get("counts").click();
+  const [images, pdf] = rows("disclosure");
+  assert.equal(images.attributes["aria-expanded"], "false");
+  assert.match(images.querySelector(".scovil-tip").textContent, /compress/);
+  assert.equal(rows("operation-list")[0].hidden, true);
+  images.click();
+  pdf.click();
+  assert.equal(images.attributes["aria-expanded"], "true");
+  assert.equal(rows("operation-list")[0].textContent, "image.resize, image.crop");
+  assert.ok(!rows("operation-list")[0].hidden && !rows("operation-list")[1].hidden);
+  images.click();
+  assert.equal(rows("operation-list")[0].hidden, true);
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_change_tool"));
+  rows("download")[0].click();
+  await tick();
+  const progress = id => h.shortcuts.get("scovil-tool-progress")({ payload: { id, downloaded: 7, total: 10 } });
+  progress("media");
+  assert.equal(rows("download")[0].style["--progress"], "0%");
+  progress("pdf");
+  assert.equal(rows("download")[0].style["--progress"], "70%");
+  assert.ok(get("core").disabled && get("uninstall").disabled);
+  finish();
+  await tick();
+  assert.equal(rows("remove").length, 2);
+  assert.equal(rows("operation-list")[1].hidden, false);
+  rows("remove")[0].click();
+  await tick();
+  assert.equal(rows("disclosure")[0].value, "pdf");
+  assert.equal(rows("operation-list")[0].hidden, false);
+  assert.deepEqual(h.nativeCalls.filter(c => c.command === "scovil_change_tool").map(c => c.body),
+    [{ id: "pdf", install: true }, { id: "images", install: false }]);
+});
+
+test("individual downloads can be retried after failure", async () => {
+  let fail = true;
+  const h = await appHarness([], air, undefined, async (_, body) => {
+    if (body && fail) throw Error("Download failed");
+    return { ...inventory, installed: body ? [body.id] : [] };
+  });
+  const get = id => h.document.getElementById("scovil-" + id);
+  get("toggle").click();
+  await tick();
+  get("counts").click();
+  get("groups").querySelector(".scovil-download").click();
+  await tick();
+  assert.match(get("note").textContent, /Download failed/);
+  fail = false;
+  get("groups").querySelector(".scovil-download").click();
+  await tick();
+  assert.equal(get("device-count").textContent, "1 tool on device");
+  assert.equal(get("note").hidden, true);
+});
+function plannerReply(action, script = "", message = "") {
+  return { ok: true, body: {}, json: async () => ({ choices: [{
+    finish_reason: "stop", message: { content: JSON.stringify({ action, script, message }) },
+  }] }) };
+}
+
+for (const chat of [false, true]) {
+  test(`Scovil merge in ${chat ? "chat" : "single-shot"} mode sends only metadata and saves verified results`, async () => {
+    const files = [new File(["secret A"], "FIRST.PDF"), new File(["secret B"], "second.pdf")];
+    const h = await appHarness(files, scovilStatus);
+    if (chat) h.app.enterChatMode();
+    const script = 'await scovil.pdf.merge({"inputs":["file1.pdf","file2.pdf"],"output":"merged.pdf"});';
+    h.respond(() => plannerReply("run", script));
+    await h.app.askGroq("Merge these PDFs");
+    assert.equal(h.requests.length, 1);
+    const req = h.requests[0];
+    assert.match(req.messages[0].content, /pdf\.merge\(inputs,output\)/);
+    assert.equal(req.response_format.json_schema.strict, true);
+    assert.equal(req.stream, false);
+    assert.doesNotMatch(JSON.stringify(req), /secret [AB]/);
+    const inputs = JSON.parse(req.messages[1].content).attachments;
+    assert.deepEqual(inputs.map(f => f.alias), ["file1.pdf", "file2.pdf"]);
+    const body = h.nativeCalls.find(c => c.command === "scovil_run").body;
+    const [header, data] = new TextDecoder().decode(body).split("\n");
+    assert.equal(JSON.parse(header).script, script);
+    assert.equal(data, "secret Asecret B");
+    const answer = chat ? h.app.history().at(-1).content : h.app.answer();
+    assert.match(answer, /Downloads/);
+    assert.match(answer, /merged \(1\)\.pdf/);
+    assert.equal(h.app.lastMessage().localFiles, undefined);
+    assert.doesNotMatch(JSON.stringify(h.app.history()), /secret [AB]/);
+  });
+}
+
+test("Scovil defers normal document questions to Pebble and never runs code from attachments", async () => {
+  const h = await appHarness([new File(["private document content"], "notes.txt")], scovilStatus);
+  h.respond(() => plannerReply("chat", "await scovil.fs.delete({});"));
+  await h.app.askGroq("What do my notes say?");
+  assert.equal(h.requests.length, 2);
+  assert.doesNotMatch(JSON.stringify(h.requests[0]), /private document content/);
+  assert.match(h.requests[1].messages[1].content, /private document content/);
+  assert.match(h.requests[1].messages[0].content, /scovil\.image\.compress/);
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_run"));
+});
+
+test("attachment-only summaries still go straight to the document reader with Scovil installed", async () => {
+  const h = await appHarness([new File(["meeting notes"], "notes.txt")], scovilStatus);
+  await h.app.askGroq("");
+  assert.equal(h.requests.length, 1);
+  assert.match(h.requests[0].messages[1].content, /Please summarize the attached files/);
+  assert.match(h.requests[0].messages[1].content, /meeting notes/);
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_run"));
+});
+
+test("an unclear file task can be corrected without reattaching or claiming success", async () => {
+  const h = await appHarness([new File(["photo"], "image.png")], scovilStatus);
+  h.respond(() => plannerReply("clarify", "", "Which size?"));
+  await h.app.askGroq("Change the size");
+  assert.equal(h.app.answer(), "");
+  assert.equal(h.document.getElementById("output").querySelector(".pebble-error").textContent, "Which size?");
+  assert.ok(!h.nativeCalls.some(c => c.command === "scovil_run"));
+  h.respond(() => plannerReply("run", 'await scovil.image.resize({"input":"file1.png","width":100,"output":"small.png"});'));
+  await h.app.askGroq("Resize to 100 pixels wide");
+  assert.ok(h.nativeCalls.some(c => c.command === "scovil_run"));
+});
 
 test("AI command review requests a strict purpose and risk schema and preserves the selected command", async () => {
   const h = await appHarness();

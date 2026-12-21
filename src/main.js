@@ -26,6 +26,7 @@ import {
 } from "./chat-store.js";
 import { initUpdater, installUpdate, manualCheckForUpdate } from "./updater.js";
 import { createAttachmentUI } from "./attachment-ui.js";
+import { createScovil, withScovilHelp } from "./scovil.js";
 import { toApiMessages } from "./attachments.js";
 import { createTerminal, POWERSHELL_ICON_HTML } from "./terminal.js";
 import { getPanelGeometry, isCompleteCodeFence, parseAssessment } from "./terminal-core.js";
@@ -227,7 +228,10 @@ let lastPrompt = "";          // tracks last submitted prompt for seeding chat h
 let lastUserMessage = null;    // includes attached contents and display metadata
 let saveChatEnabled = true;   // per-session save flag (mirrors save btn active state)
 
+const scovil = createScovil({ document, invoke, listen, request: requestWithFallback, onChange: growDashboardIfOpen });
+
 const attachmentUI = createAttachmentUI({
+  hasScovil: () => scovil.enabled,
   button: attachFileBtn,
   picker: document.getElementById("file-picker"),
   region: attachmentsEl,
@@ -311,9 +315,14 @@ async function assessTerminalCommand(command, language) {
 }
 
 function updateCapsuleSize() {
+  // Measure after the responsive FAQ layout has been applied.
+  if (dashboardOpen) positionColumns();
   const attachmentHeight = attachmentsEl.hidden ? 0 : attachmentsEl.offsetHeight;
   capsuleEl.classList.toggle("has-attachments", !dashboardOpen && attachmentHeight > 0);
-  currentCapsuleHeight = CAPSULE_ROW_HEIGHT + (dashboardOpen ? dashboardContentEl.scrollHeight : attachmentHeight);
+  const dashboardLimit = Math.max(160, maxPanelHeight - (currentPanelHeight ? 80 : 0));
+  dashboardContentEl.style.maxHeight = `${dashboardLimit}px`;
+  const dashboardHeight = Math.min(dashboardLimit, dashboardContentEl.scrollHeight);
+  currentCapsuleHeight = CAPSULE_ROW_HEIGHT + (dashboardOpen ? dashboardHeight : attachmentHeight);
   capsuleEl.style.height = `${currentCapsuleHeight}px`;
   if (isOpen) {
     if (currentPanelHeight > 0) void resizePanel();
@@ -535,14 +544,28 @@ async function computeBaseGeometry() {
   return { x, y, maxHeight, screenWidth: screenW };
 }
 
+function positionColumns() {
+  const base = getPanelGeometry(baseX, monitorWidth, terminal.isOpen);
+  const layout = scovil.helpOpen ? withScovilHelp(base, monitorWidth) : base;
+  const style = document.documentElement.style;
+  style.setProperty("--panel-column-width", `${layout.columnWidth}px`);
+  style.setProperty("--dashboard-width", `${layout.dashboardWidth ?? layout.columnWidth}px`);
+  style.setProperty("--dashboard-offset", scovil.helpOpen ? `${layout.dashboardOffset}px` : "auto");
+  if (scovil.helpOpen) style.setProperty("--scovil-width", `${layout.helpWidth}px`);
+  return layout;
+}
+
 async function applyGeometry() {
-  const layout = getPanelGeometry(baseX, monitorWidth, terminal.isOpen);
-  document.documentElement.style.setProperty("--panel-column-width", `${layout.columnWidth}px`);
+  const layout = positionColumns();
   const heightExtra = currentPanelHeight > 0 ? GAP + currentPanelHeight : 0;
   const updateBarH = updateBarEl && !updateBarEl.classList.contains("hidden")
     ? updateBarEl.offsetHeight + 8   // 8 = the gap from #app's gap property
     : 0;
   const totalHeight = updateBarH + currentCapsuleHeight + heightExtra;
+  if (scovil.helpOpen) {
+    document.documentElement.style.setProperty("--scovil-top", `${updateBarH}px`);
+    document.documentElement.style.setProperty("--scovil-height", `${currentCapsuleHeight}px`);
+  }
   // Shift the Y origin up so the capsule stays in its normal position even
   // when the update bar pushes downward.
   await appWindow.setPosition(new LogicalPosition(layout.x, baseY - updateBarH));
@@ -605,6 +628,7 @@ async function closeWidget() {
   inputEl.placeholder = "Ask Pebble…";
 
   dashboardOpen = false;
+  scovil.collapse();
   capsuleEl.classList.remove("dashboard-open");
   currentCapsuleHeight = CAPSULE_ROW_HEIGHT;
   capsuleEl.style.height = "";
@@ -627,8 +651,12 @@ listen("toggle-widget", () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (terminal.isConfirming) return;
+    if (terminal.isConfirming || scovil.confirming) return;
     e.preventDefault();
+    if (scovil.helpOpen) {
+      scovil.closeHelp();
+      return;
+    }
     closeWidget();
     return;
   }
@@ -697,6 +725,7 @@ function toggleDashboard() {
     inputEl.blur();
     checkGroqStatus();
   } else {
+    scovil.collapse();
     dashKeysToggle.classList.remove("open");
     dashKeysList.classList.remove("open");
     dashKeysList.style.height = "0px";
@@ -1437,7 +1466,7 @@ function updateFileReadStatus(count) {
 //   current date and a grounding instruction so the model knows its training
 //   data may be stale and must defer to web results.
 async function requestWithFallback(messages, signal, options = {}) {
-  let systemContent = options.systemPrompt ?? SYSTEM_PROMPT;
+  let systemContent = options.systemPrompt ?? (SYSTEM_PROMPT + scovil.prompt);
   if (options.webSearch) {
     const now = new Date();
     const dateStr = now.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -1677,15 +1706,66 @@ async function askGroq(prompt, options = {}) {
     enterChatMode();
   }
 
-  lastPrompt = userMessage.displayContent ?? prompt;
-  lastUserMessage = userMessage;
-  if (!options.userMessage) attachmentUI.clear();
   isStreaming = true;
   attachFileBtn.disabled = true;
   dotsEl.classList.remove("hidden");
   const useSearch = options.forceSearch || needsWebSearch(prompt);
 
   try {
+    let localAnswer = null;
+    if (userMessage.localFiles) {
+      const status = createFileProcessingStatus(userMessage.attachments.length);
+      if (!chatMode) {
+        outputEl.replaceChildren();
+        fullText = "";
+      }
+      outputEl.appendChild(status);
+      showPanel();
+      void resizePanel();
+      scrollAreaEl.scrollTop = scrollAreaEl.scrollHeight;
+      try {
+        localAnswer = await scovil.process({
+          message: userMessage, signal: myController.signal, forceChat: options.forceSearch || !prompt,
+          progress: text => { status.querySelector(".file-processing-label").textContent = text; },
+        });
+        if (!isCurrent() || myController.signal.aborted) return;
+      } catch (error) {
+        if (!isCurrent() || myController.signal.aborted) return;
+        // Keep the original selection and prompt available for correction.
+        const failure = document.createElement("div");
+        failure.className = "pebble-error";
+        failure.textContent = String(error.message || error);
+        status.remove();
+        outputEl.appendChild(failure);
+        await resizePanel();
+        scrollAreaEl.scrollTop = scrollAreaEl.scrollHeight;
+        return;
+      } finally {
+        status.remove();
+        delete userMessage.localFiles;
+      }
+    }
+    lastPrompt = userMessage.displayContent ?? prompt;
+    lastUserMessage = userMessage;
+    if (!options.userMessage) attachmentUI.clear();
+    if (localAnswer) {
+      if (chatMode) {
+        clearPromptInput();
+        const block = appendChatTurn(userMessage);
+        renderIntoBlock(block, localAnswer);
+        conversationHistory.push(userMessage, { role: "assistant", content: localAnswer });
+        evictOldTurnsIfNeeded();
+        updateTokenCounter();
+        appendTurnActions(block, lastPrompt, localAnswer, userMessage);
+      } else {
+        fullText = localAnswer;
+        renderOutput();
+        if (getAutoSave() && saveChatEnabled) maybeSaveCurrentChat();
+      }
+      await resizePanel();
+      scrollAreaEl.scrollTop = scrollAreaEl.scrollHeight;
+      return;
+    }
     if (chatMode) {
       if (useSearch) {
         await askGroqWithSearch(lastPrompt, myController, isCurrent, true, userMessage, options.forceSearch);
@@ -1700,7 +1780,11 @@ async function askGroq(prompt, options = {}) {
       }
     }
   } finally {
-    if (isCurrent()) attachFileBtn.disabled = false;
+    if (isCurrent()) {
+      attachFileBtn.disabled = false;
+      isStreaming = false;
+      dotsEl.classList.add("hidden");
+    }
   }
 }
 

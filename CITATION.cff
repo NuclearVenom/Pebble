@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use Pebble in published work, please cite it using the metadata below."
 type: software
 title: "Pebble: A Lightweight Always-On-Top AI Desktop Overlay"
-version: 1.1.0
-date-released: "2026-09-23"
+version: 1.2.0
+date-released: "2026-12-21"
 authors:
   - family-names: Ghosh
     given-names: Ranasurya
@@ -16,7 +16,9 @@ abstract: >
   floating capsule, activated globally with Alt+Space. Pebble supports streamed
   responses, rich content rendering (math, chemistry, diagrams, plots, maps,
   3D structures, and more), multi-turn chat mode, persistent chat history,
-  web search, and automatic in-app updates.
+  web search, and automatic in-app updates. It integrates Scovil Air and Core
+  for local file processing. Pebble plans edits from attachment metadata,
+  validates the generated Scovil script and saves results to Downloads.
 keywords:
   - AI
   - desktop overlay
@@ -25,3 +27,5 @@ keywords:
   - assistant
   - always-on-top
   - Rust
+  - Scovil
+  - local file processing

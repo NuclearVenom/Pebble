@@ -11,7 +11,8 @@
 //   manualCheckForUpdate()     → Promise<void>  (user-triggered, ignores 6-hr cache)
 //   installUpdate(onProgress)  → Promise<void>
 
-const CHECK_INTERVAL_MS  = 6 * 60 * 60 * 1000;  // 6 hours
+export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const STARTUP_DELAY_MS = 3000;
 const LAST_CHECK_KEY     = "pebble_last_update_check";
 
 // Lazily-resolved reference to the pending Update object returned by check().
@@ -77,7 +78,7 @@ export function initUpdater() {
   // Startup check (skip if we checked recently).
   if (shouldCheck()) {
     // Delay by 3 s so startup network activity doesn't pile up.
-    setTimeout(() => checkForUpdate(), 3000);
+    setTimeout(() => checkForUpdate(), STARTUP_DELAY_MS);
   }
 
   // Periodic check every 6 hours regardless of shouldCheck — the interval

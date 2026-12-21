@@ -1,14 +1,14 @@
 // Pebble — a minimal AI overlay widget.
 //
-// The Rust side is intentionally small: it owns the OS-level global shortcut
-// and hands everything else (positioning, sizing, streaming the model
-// response) to the frontend, which talks to Groq directly over HTTPS.
+// Rust owns the global shortcut, local terminal sessions and Scovil file jobs.
+// The frontend handles window layout and talks to Groq directly over HTTPS.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+mod scovil;
 mod terminal;
 
 /// Finds every environment variable whose name starts with "GROQ_API_KEY"
@@ -65,6 +65,7 @@ fn get_app_version() -> String {
 
 fn main() {
     tauri::Builder::default()
+        .manage(scovil::State::default())
         .manage(terminal::TerminalManager::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -97,6 +98,15 @@ fn main() {
             get_groq_keys,
             open_url,
             get_app_version,
+            scovil::install::scovil_status,
+            scovil::install::scovil_install,
+            scovil::update::scovil_check_update,
+            scovil::update::scovil_update,
+            scovil::packages::scovil_inventory,
+            scovil::packages::scovil_change_tool,
+            scovil::packages::scovil_uninstall,
+            scovil::scovil_run,
+            scovil::scovil_cancel,
             terminal::run_powershell,
             terminal::stop_powershell
         ])
@@ -104,6 +114,7 @@ fn main() {
         .expect("error while building Pebble")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<scovil::State>().cancel();
                 app.state::<terminal::TerminalManager>().shutdown();
             }
         });

@@ -1,8 +1,9 @@
-import { MAX_FILES, MAX_ATTACHMENT_CHARS, readAttachment, createUserMessage } from "./attachments.js";
+import { MAX_FILES, MAX_FILE_BYTES, MAX_ATTACHMENT_CHARS, readAttachment, createUserMessage } from "./attachments.js";
+import { makeLocalMessage } from "./scovil.js";
 
 const READING_NOTICE = "Files are still being read. Wait a moment before sending.";
 
-export function createAttachmentUI({ button, picker, region, list, status, dropTarget, isBusy, onChange, onAdd, onProcessingChange }) {
+export function createAttachmentUI({ button, picker, region, list, status, dropTarget, isBusy, onChange, onAdd, onProcessingChange, hasScovil }) {
   let entries = [];
   let pickerOpen = false;
   let dragDepth = 0;
@@ -24,6 +25,7 @@ export function createAttachmentUI({ button, picker, region, list, status, dropT
       remove.textContent = "×";
       remove.setAttribute("aria-label", `Remove ${entry.file.name}`);
       remove.addEventListener("click", () => {
+        if (isBusy()) return;
         entries = entries.filter(item => item !== entry);
         notice = "";
         render();
@@ -67,6 +69,13 @@ export function createAttachmentUI({ button, picker, region, list, status, dropT
     for (const entry of added) {
       if (!entries.includes(entry)) continue;
       try {
+        if (hasScovil?.()) {
+          // Keep originals for local jobs, including scanned PDFs. Text extraction
+          // is deferred until we know this is a question about the document.
+          if (entry.file.size > MAX_FILE_BYTES) throw new Error("File is larger than 10 MB.");
+          if (!entry.file.size) throw new Error("This file is empty.");
+          continue;
+        }
         const attachment = await readAttachment(entry.file);
         if (!entries.includes(entry)) continue;
         const total = entries.reduce((sum, item) => sum + (item.attachment?.text.length || 0), 0);
@@ -146,6 +155,11 @@ export function createAttachmentUI({ button, picker, region, list, status, dropT
         notice = "Remove unreadable attachments before sending.";
         render();
         return null;
+      }
+      // Scovil can be uninstalled while a file is still attached. The
+      // deferred reader also handles ordinary document chat in that case.
+      if (entries.length && (hasScovil?.() || entries.some(entry => !entry.attachment))) {
+        return makeLocalMessage(prompt, entries.map(entry => entry.file));
       }
       return createUserMessage(prompt, entries.map(entry => entry.attachment));
     },

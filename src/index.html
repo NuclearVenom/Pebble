@@ -119,6 +119,68 @@
           </button>
           <div class="dash-keys-list" id="dash-keys-list"></div>
 
+          <button id="scovil-toggle" class="dash-section-toggle" type="button" aria-expanded="false" aria-controls="scovil-options">
+            <svg class="dash-section-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">
+              <path d="m8 1 6 3.2L8 7.5 2 4.2 8 1Zm-6 3.2v7.4L8 15l6-3.4V4.2M8 7.5V15"/>
+            </svg>
+            <span id="scovil-heading">Install Scovil</span>
+            <span id="scovil-status" role="status">Checking…</span>
+            <svg class="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </button>
+          <div id="scovil-options" hidden>
+            <div id="scovil-management" hidden>
+              <button id="scovil-counts" type="button" aria-controls="scovil-tools" aria-expanded="false">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M8 12v2m-3 0h6"/></svg>
+                <span id="scovil-device-count"></span>
+                <span id="scovil-cloud">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 12.5a3.5 3.5 0 0 1-.36-7 4.3 4.3 0 0 1 8.22 1.41 2.8 2.8 0 0 1-.16 5.59Z"/></svg>
+                  <span id="scovil-cloud-count"></span>
+                </span>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+              </button>
+            </div>
+            <div id="scovil-progress" hidden>
+              <progress id="scovil-bar" aria-label="Scovil setup progress" max="100" value="0"></progress>
+              <div class="scovil-transfer">
+                <span id="scovil-amount"></span>
+                <span id="scovil-eta"></span>
+              </div>
+            </div>
+            <div class="scovil-editions" id="scovil-editions">
+              <button id="scovil-air" class="dash-check-update-btn" type="button" aria-describedby="scovil-air-hint" disabled>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14l-3.5-3.5M17 14H3l3.5 3.5"/></svg>
+                <span id="scovil-air-label">Air</span>
+              </button>
+              <button id="scovil-core" class="dash-check-update-btn" type="button" aria-describedby="scovil-core-hint" disabled>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14l-3.5-3.5M17 14H3l3.5 3.5"/></svg>
+                <span id="scovil-core-label">Core</span>
+              </button>
+              <button id="scovil-update" class="dash-check-update-btn" type="button" hidden>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 8a7.2 7.2 0 0 0-12.4-2.6L2.8 7.7M2.8 3.5v4.2H7M3 12a7.2 7.2 0 0 0 12.4 2.6l1.8-2.3m0 4.2v-4.2H13"/></svg>
+                <span id="scovil-update-label" aria-live="polite">Check for Scovil Updates</span>
+              </button>
+              <button id="scovil-uninstall" class="dash-check-update-btn" type="button" hidden>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M7 5V2.5h6V5M5 5l.8 11a1.5 1.5 0 0 0 1.5 1.5h5.4a1.5 1.5 0 0 0 1.5-1.5L15 5M8.5 8.5V14m3-5.5V14"/></svg>
+                <span>Uninstall Scovil</span>
+              </button>
+              <div class="scovil-hints">
+                <span id="scovil-air-hint">Uses less storage. May need internet access.</span>
+                <span id="scovil-core-hint">Starts faster. Runs offline. Uses more space.</span>
+              </div>
+              <button id="scovil-info" type="button" aria-label="Know more about Scovil" aria-expanded="false" aria-controls="scovil-faq">
+                <span>Know more…</span>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.3"/><path d="M8 7.5v3.4M8 5.1v.2"/>
+                </svg>
+              </button>
+            </div>
+            <p class="scovil-recommendation" id="scovil-recommendation">We recommend Scovil Air for everyday use. You can switch editions anytime.</p>
+            <div id="scovil-note" role="alert" hidden></div>
+            <input id="scovil-picker" type="file" accept=".zip,.gz" hidden />
+          </div>
+
           <!-- always chat mode toggle row -->
           <div class="dash-auto-save-row">
             <span class="dash-auto-save-label">Always Chat-mode</span>
@@ -243,6 +305,77 @@
       </form>
     </section>
     </div>
+
+    <aside id="scovil-tools" class="pebble-confirm-dialog scovil-side" aria-labelledby="scovil-tools-title" hidden>
+      <div class="scovil-faq-body">
+        <header>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+            <path d="m8 1 6 3.2L8 7.5 2 4.2 8 1Zm-6 3.2v7.4L8 15l6-3.4V4.2M8 7.5V15"/>
+          </svg>
+          <h2 id="scovil-tools-title">Scovil tools</h2>
+          <button id="scovil-tools-close" type="button" aria-label="Close Scovil tools">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="m4 4 8 8M12 4l-8 8"/>
+            </svg>
+          </button>
+        </header>
+        <div class="scovil-summary">
+          <span id="scovil-total"></span>
+          <span id="scovil-storage"></span>
+        </div>
+        <div id="scovil-groups"></div>
+      </div>
+    </aside>
+    <dialog id="scovil-confirm" class="pebble-confirm-dialog" role="alertdialog" aria-labelledby="scovil-confirm-title" aria-describedby="scovil-warning">
+      <h2 id="scovil-confirm-title">Uninstall Scovil?</h2>
+      <p id="scovil-warning">This will remove all Scovil editions and tools installed by Pebble. Your files and saved chats will stay on this device.</p>
+      <div class="pebble-confirm-actions">
+        <button id="scovil-no" class="pebble-confirm-cancel" type="button" autofocus>No</button>
+        <button id="scovil-yes" class="pebble-confirm-delete" type="button">Yes</button>
+      </div>
+    </dialog>
+    <aside id="scovil-faq" class="pebble-confirm-dialog scovil-side" aria-labelledby="scovil-faq-title" hidden>
+      <div class="scovil-faq-body">
+        <header>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+            <path d="m8 1 6 3.2L8 7.5 2 4.2 8 1Zm-6 3.2v7.4L8 15l6-3.4V4.2M8 7.5V15"/>
+          </svg>
+          <h2 id="scovil-faq-title">Scovil FAQ</h2>
+          <button id="scovil-close" type="button" aria-label="Close Scovil FAQ">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="m4 4 8 8M12 4l-8 8"/>
+            </svg>
+          </button>
+        </header>
+        <details name="scovil-questions" open>
+          <summary>What is Scovil?</summary>
+          <p>Scovil runs file tools on your device. Attach files and ask Pebble to merge PDFs, compress a photo or convert a CSV. Pebble writes and checks a script, then Scovil runs it. Results go to Downloads.</p>
+        </details>
+        <details name="scovil-questions">
+          <summary>How does Air work?</summary>
+          <p>Air downloads missing tools when needed and removes temporary copies after each task. Open the tool list to keep frequently used tools on this device. Removing a tool makes it available on demand again.</p>
+        </details>
+        <details name="scovil-questions">
+          <summary>How does Core work?</summary>
+          <p>Core keeps all seven tool packages on your device. Tasks can start faster because the tools are ready to run offline. Some media and PDF tasks also need FFmpeg or Poppler.</p>
+        </details>
+        <details name="scovil-questions">
+          <summary>Which edition should I choose?</summary>
+          <p>Choose Air for occasional edits or limited storage. Choose Core for frequent edits or an unreliable connection. Switching to Air removes all local tools. Switching to Core installs the full set and needs internet for missing tools.</p>
+        </details>
+        <details name="scovil-questions">
+          <summary>How do I update Scovil?</summary>
+          <p>Pebble checks every six hours. Green dots beside Scovil and the update icon mean an update is available. Click the green arrows to check now or install an update. Air checks the Manager version and keeps your local tool choices. Core also checks for new or updated tools.</p>
+        </details>
+        <details name="scovil-questions">
+          <summary>What needs an internet connection?</summary>
+          <p>In both editions, Pebble sends your request, file names and sizes to Groq to plan edits. Scovil processes the files locally. Document questions also send extracted text to Groq.</p>
+        </details>
+        <footer>
+          <button id="scovil-import" type="button" title="Choose an original Scovil v0.1.0 release archive">Install from archive…</button>
+        </footer>
+      </div>
+    </aside>
 
     <dialog id="terminal-confirm-dialog" class="pebble-confirm-dialog terminal-confirm-dialog" role="alertdialog" aria-labelledby="terminal-confirm-title" aria-describedby="terminal-confirm-warning">
       <form id="terminal-confirm-form" method="dialog">
